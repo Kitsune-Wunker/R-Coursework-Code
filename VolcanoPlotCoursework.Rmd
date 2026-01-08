@@ -1,0 +1,256 @@
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, eval = TRUE, warning = FALSE, message = FALSE, fig.width = 8, fig.height = 6)
+```
+
+# Assessment
+
+## Introduction
+
+This document contains the assessed tasks for. Complete all sections and submit your work according to the instructions provided.
+
+## File Structure Requirements
+
+**Important**: Before running the code in this document, ensure that your file structure is set up correctly:
+
+1. **Working Directory**: The `Assessment.Rmd` file should be in your **working directory** in R/RStudio.
+
+2. **Data Directory**: There must be a subdirectory called **`data`** in your working directory that contains the required data file:
+   - `data/yeast_data.RData` - This file contains the count matrix and sample metadata needed for the analysis
+
+## Setup: Load Data and Run DESeq2 Analysis
+
+```{r setup-analysis}
+# Load required libraries
+library(DESeq2)
+library(ggplot2)
+
+# Load the prepared yeast data
+load("~/Documents/Bioinformatics Coursework/data/yeast_data.RData")
+
+# Create DESeqDataSet
+# Set row names of sample metadata to match column names of count matrix
+rownames(sample_metadata) <- sample_metadata$sample
+
+# Create DESeqDataSet from count matrix and sample metadata
+dds <- DESeqDataSetFromMatrix(
+  countData = count_matrix,
+  colData = sample_metadata,
+  design = ~ condition
+)
+
+# Run DESeq2 analysis
+# This performs normalization, dispersion estimation, and statistical testing
+dds <- DESeq(dds)
+
+# Extract results
+# Contrast: comparing "Mutant" vs "WT" (WT is the reference/base level)
+results <- results(dds, contrast = c("condition", "Mutant", "WT"))
+
+# Avoid adjusted P values which = 0
+# This avoid generating Infinite values when you later use -log10(adjusted p-value)
+results$padj <- results$padj + 1e-10
+
+# Display summary
+cat("DESeq2 analysis complete!\n")
+cat("Number of genes in results:", nrow(results), "\n")
+cat("Columns in results:", paste(colnames(results), collapse = ", "), "\n")
+summary(results)
+```
+
+**Important Objects Now Available**:
+- `results`: DESeq2 results object with fold changes, p-values, and adjusted p-values
+- `count_matrix`: Raw count matrix (genes as rows, samples as columns)
+- `sample_metadata`: Information about each sample
+- `dds`: DESeqDataSet object (contains the full analysis)
+
+You can now proceed with the assessment tasks below!
+
+---
+
+## Part 1: Volcano Plot Assessment
+
+### Task Description
+
+Your assessed task is to create a **publication-quality volcano plot** from the DESeq2 results. A volcano plot is a type of scatter plot that shows statistical significance (p-value or adjusted p-value) versus magnitude of change (fold change).
+
+### Understanding the Results Object
+
+The `results` object created in the setup section contains the following columns that you can use for your volcano plot:
+- `log2FoldChange`: The log2-transformed fold change between conditions (Mutant vs WT)
+- `padj`: The adjusted p-value (False Discovery Rate, FDR)
+- `pvalue`: The raw p-value
+- `baseMean`: Average expression across all samples
+- Additional columns: `lfcSE`, `stat`, etc.
+
+### Requirements
+
+Your volcano plot must be:
+- **Publication-quality**: Clear, professional appearance suitable for scientific publication
+- **PDF format**: Save as a PDF file with appropriate dimensions
+- **Full legend**: Include a comprehensive legend that describes:
+  - What the plot represents
+  - Significance thresholds used
+  - What each colour represents
+  - **Details of at least 1 dysregulated gene** from the dataset (gene name, fold change, significance, biological interpretation)
+  - Key observations and overall interpretation
+
+```{r volcano-plot}
+# Create your volcano plot here
+# Remember to save it as a PDF with an appropriate filename
+# add column stating whether genes are up or downregulated (provided they are significant)
+results$exprtype <- "no"; results$exprtype[results$log2FoldChange > 0 & results$padj < 0.05] <- "up"; results$exprtype[results$log2FoldChange < 0 & results$padj < 0.05] <- "down"
+#get gene names of top 5 magnitudes of significant L2FC and add to results so they can be plotted 
+library(dplyr)
+results$siggene <- ifelse(rownames(results) %in% head(rownames(filter(as.data.frame(results[order(abs(results$log2FoldChange), decreasing = T),]), padj < 0.05)), 5), rownames(results), NA)
+# volcano plot
+library(ggrepel) # for point labels that dont overlap
+volcano_plot <- ggplot(data = results, aes(x = log2FoldChange, y = -log10(padj), col = exprtype, size = exprtype)) +
+  geom_hline(aes(yintercept = -log10(0.05), linetype = "dashed"),  col = "black", linewidth = 0.5) + #add line to indicate significance level
+  geom_vline(xintercept = 0, col = "black", linewidth = 0.5) + #add x=0 axis line
+  geom_point(na.rm = T) + #plot data excluding those with N/A values
+  geom_text_repel(aes(x = log2FoldChange, y=-log10(padj), label = siggene, colour = exprtype), inherit.aes = F, na.rm = T, size = 3, min.segment.length = 0.1, force_pull = 5, force = 2, key_glyph = "point") + #plot gene names, this uses random seeds so output will vary
+  xlim(-11,11) + #set x limits of chart
+  scale_size_manual(values = c(0.6, 0.05, 0.6), guide = "none") + #add scaling to minimize size of insignificant results
+  scale_color_manual(values = c("#b46dff", "black", "#fa5e00"), #Colorblind friendly scale
+                     labels = c("Downregulation", "Non-significant", "Upregulation")) +
+  scale_linetype_manual(values = c("dashed"), #label the significance level line
+                        labels = c("p = 0.05")) + #name it
+  labs(y = expression("-log"[10]*"(adjusted p-value)"), x = expression("log"[2]*"(Fold Change)"),col = "Expression Type", linetype = "Significance level", title = "Gene Fold Change Between Wild Type And Mutant Yeast Cells", caption = "Fig 1 - Each point represents a gene, with the top 5 highest magnitude fold changes that were significant (p<0.05) \n also labelled by name. YOR290C, as seen in the top left, had a log2 fold change of -10.72 and an adjusted p-value \n of the minimum 1e-10. That gene is also known as SNF2 and is part of the SWI/SNF complex involved in \n transcriptional regulation via nucleosome sliding; as the complex is responsible for the activation of many sites, it is \n likely this caused many of the other downregulations. The 4 other named genes are all highly upregulated \n (log2FoldChange 7.14 to 8.05) retrotransposon TyA Gag genes, which are necessary for the production of \n retrotransposon capsids. These together suggest that there may be an increase in virus like particle production but \n a decrease of those containing RNA within.") + #text of labels
+  theme_bw() + #set theme defaults to that of bw
+  theme( #modifications to theme
+    axis.title = element_text(size = 11),
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 14),
+    plot.caption.position = "plot",
+    plot.caption = element_text(hjust = 0, size = 11),
+    panel.grid.major.x = element_line(color = "black", linewidth = 0.1),
+    panel.grid.minor.x = element_line(color = "black", linewidth = 0.05),
+    plot.background = element_rect(fill = "#E8E8E8"),
+    plot.margin = margin(3, 0, 2, 2),
+    legend.box.spacing = margin(0,0,0,2),
+    axis.line = element_line(colour = "black", linewidth = 0.5)
+  );
+print(volcano_plot)
+ggsave("volcano_plot_final.pdf", volcano_plot, width = 8, height = 7, units = "in") #save to pdf
+```
+
+---
+
+## Part 2: Assessment Questions
+
+Complete the following 10 questions based on your DESeq2 analysis results. Write code to calculate each answer and provide your response. The `results` object is available from the setup section above.
+
+---
+
+### Question 1: Total Significant Genes
+
+**Question**: How many genes are significantly differentially expressed using an adjusted p-value threshold of 0.05?
+
+```{r assessment-q1}
+# Write your code here to calculate the answer
+sum(results$padj < 0.05, na.rm=T)
+```
+
+### Question 2: Upregulated Significant Genes
+
+**Question**: How many genes are significantly upregulated (padj < 0.05 and log2FoldChange > 0)?
+
+```{r assessment-q2}
+# Write your code here
+sum(results$padj < 0.05 & results$log2FoldChange > 0, na.rm = T)
+```
+
+### Question 3: Downregulated Significant Genes
+
+**Question**: How many genes are significantly downregulated (padj < 0.05 and log2FoldChange < 0)?
+
+```{r assessment-q3}
+# Write your code here
+sum(results$padj < 0.05 & results$log2FoldChange < 0, na.rm = TRUE)
+```
+
+### Question 4: Gene with Strongest Upregulation
+
+**Question**: What gene has the strongest upregulation that is significantly differentially expressed?
+
+```{r assessment-q4}
+# Write your code here
+library(dplyr) # needed for better filter function
+# significantly upregulated results into new df
+significant_upr_results <- filter(as.data.frame(results), padj < 0.05 & log2FoldChange > 0);
+# get index of row with log2FC value = to maximum log2FC value and print name of row
+rownames(significant_upr_results)[which(significant_upr_results["log2FoldChange"] == max(significant_upr_results["log2FoldChange"], na.rm = T))]
+```
+
+### Question 5: Sample with Highest Expression
+
+**Question**: In which sample is the gene from Question 4 (the gene with strongest upregulation) the most highly expressed?
+
+```{r assessment-q5}
+# Write your code here
+# name of column which gives the maxmimum value of the row
+names(which.max(count_matrix['YDR210C-C',]))
+```
+
+### Question 6: Mean Expression in Sample
+
+**Question**: What is the mean expression of all genes in sample ERR458493?
+
+```{r assessment-q6}
+# Write your code here
+# get mean of column excl n/a values
+mean(count_matrix[,"ERR458493"], na.rm = T)
+```
+
+### Question 7: Sample with Greatest Variance
+
+**Question**: Which sample has the greatest variance?
+
+```{r assessment-q7}
+# Write your code here
+# give name of column with greatest variance
+names(which.max(apply(count_matrix, 2, var)))
+```
+
+### Question 8: Ratio of Upregulated to Downregulated
+
+**Question**: What is the ratio of upregulated to downregulated significant genes?
+
+**Round to 2 decimal places.**
+
+```{r assessment-q8}
+# Write your code here
+round((sum(results$padj < 0.05 & results$log2FoldChange > 0, na.rm = T)/sum(results$padj < 0.05 & results$log2FoldChange < 0, na.rm = T)), 2)
+```
+
+### Question 9: Gene with Maximum Fold Change
+
+**Question**: What is the **gene name** with the highest (maximum) log2FoldChange value among significantly upregulated genes?
+
+```{r assessment-q9}
+# Write your code here
+# needed for better filter function
+library(dplyr)
+# signficantly upregulated results into new df
+significant_upr_results <- filter(as.data.frame(results), padj < 0.05 & log2FoldChange > 0);
+# get index of row with log2FC value = to maximum log2FC value and print name of row
+rownames(significant_upr_results)[which(significant_upr_results["log2FoldChange"] == max(significant_upr_results["log2FoldChange"], na.rm = T))]
+
+```
+
+### Question 10: Minimum Fold Change with High Expression
+
+**Question**: What is the lowest (most negative) log2FoldChange value among significantly downregulated genes that also have high average expression (baseMean > 100)?
+
+**Round to 2 decimal places.**
+
+```{r assessment-q10}
+# Write your code here
+# needed for better filter function
+library(dplyr)
+# filter genes to new df
+lowest_results <- filter(as.data.frame(results), padj<0.05 & log2FoldChange<0 & baseMean>100)
+# get lowest value of l2FC in df
+round(min(lowest_results["log2FoldChange"]), 2)
+```
+
+
